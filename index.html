@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>???</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #000;
+            color: #fff;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            overflow-x: hidden;
+            transition: background-color 0.3s;
+        }
+
+        .game-container {
+            display: flex;
+            width: 95%;
+            max-width: 1400px;
+            gap: 20px;
+        }
+        
+        .board {
+            flex: 3;
+            background: #111;
+            border: 2px solid #333;
+            border-radius: 10px;
+            height: 700px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .sidebar {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+        
+        .controls {
+            background: #111;
+            border: 2px solid #333;
+            border-radius: 10px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .instructions {
+            background: #111;
+            border: 2px solid #333;
+            border-radius: 10px;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .instruction-text {
+            text-align: center;
+            font-size: 1.4rem;
+            color: #fff;
+            min-height: 60px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        
+        button {
+            padding: 15px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 1.1rem;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+        
+        button:hover {
+            background: #45a049;
+            transform: translateY(-2px);
+        }
+        
+        button:active {
+            transform: translateY(1px);
+        }
+        
+        .piece {
+            position: absolute;
+            cursor: move;
+            transition: transform 0.2s;
+            filter: drop-shadow(2px 2px 4px rgba(0, 0, 0, 0.7));
+        }
+        
+        .piece.selected {
+            filter: drop-shadow(0 0 10px #ffeb3b);
+            z-index: 10;
+        }
+        
+        .piece svg {
+            display: block;
+        }
+
+        .glitch-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: #000;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+
+        .glitch-text {
+            font-size: 48px;
+            font-weight: bold;
+            color: #ffd93d;
+            text-shadow: 2px 2px 0 #ff6b9d, -2px -2px 0 #00a8ff;
+            animation: glitch 0.5s infinite;
+        }
+
+        @keyframes glitch {
+            0% { transform: translate(0); }
+            20% { transform: translate(-2px, 2px); }
+            40% { transform: translate(-2px, -2px); }
+            60% { transform: translate(2px, 2px); }
+            80% { transform: translate(2px, -2px); }
+            100% { transform: translate(0); }
+        }
+
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="board" id="board"></div>
+        
+        <div class="sidebar">
+            <div class="controls">
+                <button id="rotate-btn">Rotar Pieza (45°)</button>
+                <button id="reset-btn">Reiniciar Posiciones</button>
+                <button id="next-model-btn">Siguiente Modelo</button>
+            </div>
+            
+            <div class="instructions">
+                <div class="instruction-text" id="instruction-text">
+                    Intenta hacer un cuadrado
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="glitch-container" id="glitchContainer">
+        <div class="glitch-text">contraseña: devenir</div>
+    </div>
+
+    <script>
+        // Configuración del tangram
+        const TANGRAM_CONFIG = {
+            baseSize: 150,
+            colors: [
+                '#FF5252', '#FF9800', '#FFEB3B', '#4CAF50', 
+                '#2196F3', '#9C27B0', '#FF4081'
+            ]
+        };
+
+        // Instrucciones para cada modelo
+        const INSTRUCTIONS = [
+            "Intenta hacer un cuadrado",
+            "Intenta hacer un gato", 
+            "Intenta hacer una bailarina",
+            "Intenta hacer una casa"
+        ];
+
+        let currentModelIndex = 0;
+        let glitchTriggered = false;
+
+        // Clase para representar una pieza del tangram
+        class TangramPiece {
+            constructor(type, color, points, initialPosition) {
+                this.type = type;
+                this.color = color;
+                this.points = points;
+                this.position = initialPosition;
+                this.rotation = 0;
+                this.selected = false;
+                this.element = null;
+                this.createElement();
+            }
+            
+            createElement() {
+                this.element = document.createElement('div');
+                this.element.className = 'piece';
+                this.element.dataset.type = this.type;
+                
+                this.createSVG();
+                this.updatePosition();
+                
+                this.element.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    this.select();
+                });
+                
+                this.makeDraggable();
+            }
+            
+            createSVG() {
+                const width = this.getWidth();
+                const height = this.getHeight();
+                const pointsString = this.points.map(p => `${p.x},${p.y}`).join(' ');
+                
+                const svg = `
+                    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+                        <polygon points="${pointsString}" fill="${this.color}" stroke="#000" stroke-width="2"/>
+                    </svg>
+                `;
+                
+                this.element.innerHTML = svg;
+            }
+            
+            updatePosition() {
+                this.element.style.left = `${this.position.x}px`;
+                this.element.style.top = `${this.position.y}px`;
+                this.element.style.transform = `rotate(${this.rotation}deg)`;
+            }
+            
+            getWidth() {
+                const xs = this.points.map(p => p.x);
+                return Math.max(...xs);
+            }
+            
+            getHeight() {
+                const ys = this.points.map(p => p.y);
+                return Math.max(...ys);
+            }
+            
+            select() {
+                document.querySelectorAll('.piece').forEach(piece => {
+                    piece.classList.remove('selected');
+                });
+                this.selected = true;
+                this.element.classList.add('selected');
+            }
+            
+            deselect() {
+                this.selected = false;
+                this.element.classList.remove('selected');
+            }
+            
+            rotate(degrees = 45) {
+                this.rotation = (this.rotation + degrees) % 360;
+                this.updatePosition();
+            }
+            
+            makeDraggable() {
+                let isDragging = false;
+                let offsetX, offsetY;
+                
+                this.element.addEventListener('mousedown', (e) => {
+                    isDragging = true;
+                    this.select();
+                    const rect = this.element.getBoundingClientRect();
+                    offsetX = e.clientX - rect.left;
+                    offsetY = e.clientY - rect.top;
+                    e.preventDefault();
+                });
+                
+                document.addEventListener('mousemove', (e) => {
+                    if (!isDragging) return;
+                    
+                    const board = document.getElementById('board');
+                    const boardRect = board.getBoundingClientRect();
+                    
+                    let newX = e.clientX - boardRect.left - offsetX;
+                    let newY = e.clientY - boardRect.top - offsetY;
+                    
+                    const width = this.getWidth();
+                    const height = this.getHeight();
+                    newX = Math.max(0, Math.min(newX, boardRect.width - width));
+                    newY = Math.max(0, Math.min(newY, boardRect.height - height));
+                    
+                    this.position.x = newX;
+                    this.position.y = newY;
+                    this.updatePosition();
+                });
+                
+                document.addEventListener('mouseup', () => {
+                    isDragging = false;
+                });
+            }
+        }
+
+        function createTangramPieces() {
+            const baseSize = TANGRAM_CONFIG.baseSize;
+            const pieces = [];
+            
+            // Triángulos grandes
+            const largeTrianglePoints = [
+                { x: 0, y: 0 },
+                { x: baseSize, y: 0 },
+                { x: 0, y: baseSize }
+            ];
+            
+            pieces.push(new TangramPiece(
+                'large-triangle-1', 
+                TANGRAM_CONFIG.colors[0], 
+                largeTrianglePoints,
+                { x: 50, y: 50 }
+            ));
+            
+            const largeTrianglePoints2 = [
+                { x: baseSize, y: 0 },
+                { x: baseSize, y: baseSize },
+                { x: 0, y: baseSize }
+            ];
+            
+            pieces.push(new TangramPiece(
+                'large-triangle-2', 
+                TANGRAM_CONFIG.colors[1], 
+                largeTrianglePoints2,
+                { x: 250, y: 50 }
+            ));
+            
+            // Cuadrado
+            const squareSide = baseSize/2;
+            const squarePoints = [
+                { x: 0, y: 0 },
+                { x: squareSide, y: 0 },
+                { x: squareSide, y: squareSide },
+                { x: 0, y: squareSide }
+            ];
+            
+            pieces.push(new TangramPiece(
+                'square', 
+                TANGRAM_CONFIG.colors[2], 
+                squarePoints,
+                { x: 50, y: 300 }
+            ));
+            
+            // Triángulo mediano
+            const mediumTrianglePoints = [
+                { x: 0, y: 0 },
+                { x: baseSize/Math.sqrt(2), y: 0 },
+                { x: 0, y: baseSize/Math.sqrt(2) }
+            ];
+            
+            pieces.push(new TangramPiece(
+                'medium-triangle', 
+                TANGRAM_CONFIG.colors[3], 
+                mediumTrianglePoints,
+                { x: 250, y: 300 }
+            ));
+            
+            // Triángulos pequeños
+            const smallTriangleCateto = baseSize/2;
+            const smallTrianglePoints = [
+                { x: 0, y: 0 },
+                { x: smallTriangleCateto, y: 0 },
+                { x: 0, y: smallTriangleCateto }
+            ];
+            
+            pieces.push(new TangramPiece(
+                'small-triangle-1', 
+                TANGRAM_CONFIG.colors[4], 
+                smallTrianglePoints,
+                { x: 50, y: 500 }
+            ));
+            
+            const smallTrianglePoints2 = [
+                { x: smallTriangleCateto, y: 0 },
+                { x: smallTriangleCateto, y: smallTriangleCateto },
+                { x: 0, y: smallTriangleCateto }
+            ];
+            
+            pieces.push(new TangramPiece(
+                'small-triangle-2', 
+                TANGRAM_CONFIG.colors[5], 
+                smallTrianglePoints2,
+                { x: 250, y: 500 }
+            ));
+            
+            // Figura
+            const ladoCuadrado = baseSize/2;
+            const rectWidth = 2 * ladoCuadrado;
+            const rectHeight = ladoCuadrado;
+            
+            const figuraPoints = [
+                { x: 0, y: 0 },
+                { x: rectWidth - ladoCuadrado, y: 0 },
+                { x: rectWidth, y: rectHeight },
+                { x: ladoCuadrado, y: rectHeight }
+            ];
+            
+            pieces.push(new TangramPiece(
+                'figura', 
+                TANGRAM_CONFIG.colors[6], 
+                figuraPoints,
+                { x: 450, y: 300 }
+            ));
+            
+            return pieces;
+        }
+
+        function updateInstruction() {
+            const instructionText = document.getElementById('instruction-text');
+            const nextBtn = document.getElementById('next-model-btn');
+            
+            instructionText.textContent = INSTRUCTIONS[currentModelIndex];
+            
+            // Actualizar texto del botón según el modelo actual
+            if (currentModelIndex === INSTRUCTIONS.length - 1) {
+                nextBtn.textContent = "Revelar Contraseña";
+            } else {
+                nextBtn.textContent = "Siguiente Modelo";
+            }
+        }
+
+        function triggerGlitch() {
+            if (glitchTriggered) return;
+            glitchTriggered = true;
+            
+            document.querySelector('.game-container').classList.add('hidden');
+            document.body.style.background = '#000';
+            document.body.style.animation = 'glitch 0.1s infinite';
+            
+            setTimeout(() => {
+                document.body.style.animation = 'none';
+                document.getElementById('glitchContainer').style.display = 'flex';
+            }, 1000);
+        }
+
+        function nextModel() {
+            if (currentModelIndex < INSTRUCTIONS.length - 1) {
+                currentModelIndex++;
+                updateInstruction();
+            } else if (currentModelIndex === INSTRUCTIONS.length - 1) {
+                // Última instrucción (casa) - activar glitch al presionar el botón
+                triggerGlitch();
+            }
+        }
+
+        function initGame() {
+            const board = document.getElementById('board');
+            const rotateBtn = document.getElementById('rotate-btn');
+            const resetBtn = document.getElementById('reset-btn');
+            const nextBtn = document.getElementById('next-model-btn');
+            
+            const pieces = createTangramPieces();
+            pieces.forEach(piece => {
+                board.appendChild(piece.element);
+            });
+            
+            // Configurar instrucción inicial
+            updateInstruction();
+            
+            rotateBtn.addEventListener('click', () => {
+                const selectedPiece = pieces.find(piece => piece.selected);
+                if (selectedPiece) {
+                    selectedPiece.rotate(45);
+                }
+            });
+            
+            resetBtn.addEventListener('click', () => {
+                const initialPositions = [
+                    { x: 50, y: 50 }, { x: 250, y: 50 },
+                    { x: 50, y: 300 }, { x: 250, y: 300 },
+                    { x: 50, y: 500 }, { x: 250, y: 500 },
+                    { x: 450, y: 300 }
+                ];
+                
+                pieces.forEach((piece, index) => {
+                    piece.position = { ...initialPositions[index] };
+                    piece.rotation = 0;
+                    piece.updatePosition();
+                    piece.deselect();
+                });
+            });
+            
+            nextBtn.addEventListener('click', nextModel);
+            
+            board.addEventListener('click', (e) => {
+                if (e.target === board) {
+                    pieces.forEach(piece => piece.deselect());
+                }
+            });
+        }
+
+        window.addEventListener('DOMContentLoaded', initGame);
+    </script>
+</body>
+</html>
